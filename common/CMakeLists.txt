@@ -107,6 +107,8 @@ add_library(${TARGET}
     preset.h
     reasoning-budget.cpp
     reasoning-budget.h
+    script-guard.cpp
+    script-guard.h
     sampling.cpp
     sampling.h
     speculative.cpp

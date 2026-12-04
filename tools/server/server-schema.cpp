@@ -440,6 +440,50 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
             }
         }));
 
+    add((new field_str("script_allow"))
+        ->set_desc("Comma separated scripts the model may write, tokens of other scripts are banned. See --script-allow")
+        ->set_handler([&](field_eval_context & ctx, const json & data) {
+            ctx.params.sampling.script_guard.allow = data.at("script_allow").get<std::string>();
+        }));
+
+    add((new field_num("script_switch_penalty", params.sampling.script_guard.switch_penalty))
+        ->set_limits(0.0f, 100.0f)
+        ->set_desc("Logit penalty for a Latin word that starts inside non-Latin text and is not a known term (0 = disabled)"));
+
+    add((new field_str("script_base"))
+        ->set_desc("When script_switch_penalty applies: auto or always")
+        ->set_handler([&](field_eval_context & ctx, const json & data) {
+            const std::string value = data.at("script_base").get<std::string>();
+            if (value != "auto" && value != "always") {
+                throw std::runtime_error("Error: script_base must be auto or always");
+            }
+            ctx.params.sampling.script_guard.base_always = value == "always";
+        }));
+
+    add((new field_str("script_prompt_terms"))
+        ->set_desc("Which Latin words of the prompt become known terms: none, embedded or all")
+        ->set_handler([&](field_eval_context & ctx, const json & data) {
+            const std::string value = data.at("script_prompt_terms").get<std::string>();
+            if (value == "none") {
+                ctx.params.sampling.script_guard.terms_prompt = COMMON_SCRIPT_GUARD_TERMS_NONE;
+            } else if (value == "embedded") {
+                ctx.params.sampling.script_guard.terms_prompt = COMMON_SCRIPT_GUARD_TERMS_EMBEDDED;
+            } else if (value == "all") {
+                ctx.params.sampling.script_guard.terms_prompt = COMMON_SCRIPT_GUARD_TERMS_ALL;
+            } else {
+                throw std::runtime_error("Error: script_prompt_terms must be none, embedded or all");
+            }
+        }));
+
+    add((new field_json("script_terms"))
+        ->set_desc("Array of Latin words that are never penalized by script_switch_penalty. Replaces the server default")
+        ->set_handler([&](field_eval_context & ctx, const json & data) {
+            ctx.params.sampling.script_guard.terms = json_value(data, "script_terms", std::vector<std::string>());
+            if (ctx.params.sampling.script_guard.terms.size() > 20000) {
+                throw std::runtime_error("Error: script_terms must contain at most 20000 entries");
+            }
+        }));
+
     add((new field_bool("ignore_eos", params.sampling.ignore_eos))
         ->set_desc("Ignore the end-of-sequence token and continue generating")
         ->set_handler([&](field_eval_context & ctx, const json & data) {

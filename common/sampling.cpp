@@ -114,6 +114,7 @@ struct common_sampler {
 
     struct llama_sampler * grmr;
     struct llama_sampler * rbudget;
+    struct llama_sampler * sguard;
     struct llama_sampler * chain;
 
     ring_buffer<llama_token> prev;
@@ -128,6 +129,7 @@ struct common_sampler {
     void reset() {
         prev.clear();
 
+        llama_sampler_reset(sguard);
         llama_sampler_reset(chain);
     }
 
@@ -334,6 +336,14 @@ struct common_sampler * common_sampler_init(
         }
     }
 
+    llama_sampler * sguard = nullptr;
+    if (params.script_guard.active()) {
+        sguard = common_script_guard_init(vocab, params.script_guard);
+        if (!sguard) {
+            throw std::invalid_argument("script_allow has an unknown script, known: " + common_script_guard_scripts());
+        }
+    }
+
     // logit bias: user biases + model suppress tokens (-INFINITY)
     {
         std::vector<llama_logit_bias> merged = params.logit_bias;
@@ -439,10 +449,17 @@ struct common_sampler * common_sampler_init(
         params.backend_sampling = false;
     }
 
+    if (sguard && params.backend_sampling) {
+        LOG_WRN("%s: backend sampling is not compatible with script guard, disabling\n", __func__);
+
+        params.backend_sampling = false;
+    }
+
     auto * result = new common_sampler {
         /* .params  = */ params,
         /* .grmr    = */ grmr,
         /* .rbudget = */ rbudget,
+        /* .sguard  = */ sguard,
         /* .chain   = */ chain,
         /* .prev    = */ ring_buffer<llama_token>(std::max(32, params.n_prev)),
         /* .cur     = */ {},
@@ -461,6 +478,7 @@ void common_sampler_free(struct common_sampler * gsmpl) {
 
     llama_sampler_free(gsmpl->grmr);
     llama_sampler_free(gsmpl->rbudget);
+    llama_sampler_free(gsmpl->sguard);
     llama_sampler_free(gsmpl->chain);
 
     delete gsmpl;
@@ -510,6 +528,8 @@ void common_sampler_accept(struct common_sampler * gsmpl, llama_token token, boo
         llama_sampler_accept(gsmpl->grmr, token);
     }
 
+    common_script_guard_accept(gsmpl->sguard, token, is_generated);
+
     llama_sampler_accept(gsmpl->chain, token);
 
     gsmpl->prev.push_back(token);
@@ -528,6 +548,7 @@ struct common_sampler * common_sampler_clone(common_sampler * gsmpl) {
         /* .params  = */ gsmpl->params,
         /* .grmr    = */ llama_sampler_clone(gsmpl->grmr),
         /* .rbudget = */ llama_sampler_clone(gsmpl->rbudget),
+        /* .sguard  = */ llama_sampler_clone(gsmpl->sguard),
         /* .chain   = */ llama_sampler_clone(gsmpl->chain),
         /* .prev    = */ gsmpl->prev,
         /* .cur     = */ gsmpl->cur,
@@ -546,6 +567,7 @@ void common_sampler_copy(const common_sampler * src, common_sampler * dst) {
 
     llama_sampler_copy(src->grmr,    dst->grmr);
     llama_sampler_copy(src->rbudget, dst->rbudget);
+    llama_sampler_copy(src->sguard,  dst->sguard);
     llama_sampler_copy(src->chain,   dst->chain);
 
     dst->params     = src->params;
@@ -650,6 +672,7 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
 
     // apply reasoning budget first
     llama_sampler_apply(rbudget, &cur_p);
+    llama_sampler_apply(gsmpl->sguard, &cur_p);
 
     if (grammar_first && grammar_should_apply(gsmpl)) {
         llama_sampler_apply(grmr, &cur_p);
@@ -681,6 +704,7 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
     gsmpl->set_logits(ctx, idx);
 
     llama_sampler_apply(rbudget,  &cur_p);
+    llama_sampler_apply(gsmpl->sguard, &cur_p);
 
     if (grammar_should_apply(gsmpl)) {
         llama_sampler_apply(grmr,  &cur_p);

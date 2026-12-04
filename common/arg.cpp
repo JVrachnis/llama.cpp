@@ -2257,6 +2257,71 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_sampling());
     add_opt(common_arg(
+        {"--script-allow"}, "LIST",
+        string_format("comma separated scripts the model may write, tokens of other scripts are banned (default: all)\npunctuation, digits and symbols are always allowed. scripts: %s", common_script_guard_scripts().c_str()),
+        [](common_params & params, const std::string & value) {
+            params.sampling.script_guard.allow = value;
+        }
+    ).set_sampling());
+    add_opt(common_arg(
+        {"--script-switch-penalty"}, "N",
+        "logit penalty for a Latin word that starts inside non-Latin text and is not a known term (default: 0.0, 0.0 = disabled)\nknown terms are the words of --script-terms and Latin words of the prompt (see --script-prompt-terms)",
+        [](common_params & params, const std::string & value) {
+            params.sampling.script_guard.switch_penalty = std::stof(value);
+        }
+    ).set_sampling());
+    add_opt(common_arg(
+        {"--script-base"}, "{auto,always}",
+        "when --script-switch-penalty applies (default: auto)\n- auto: when most of the recently generated words are not Latin\n- always: to every Latin word that is not a known term",
+        [](common_params & params, const std::string & value) {
+            if (value == "auto") {
+                params.sampling.script_guard.base_always = false;
+            } else if (value == "always") {
+                params.sampling.script_guard.base_always = true;
+            } else {
+                throw std::invalid_argument("invalid value");
+            }
+        }
+    ).set_sampling());
+    add_opt(common_arg(
+        {"--script-terms"}, "LIST",
+        "comma separated Latin words that are never penalized by --script-switch-penalty",
+        [](common_params & params, const std::string & value) {
+            for (const auto & term : string_split<std::string>(value, ',')) {
+                params.sampling.script_guard.terms.push_back(term);
+            }
+        }
+    ).set_sampling());
+    add_opt(common_arg(
+        {"--script-terms-file"}, "FNAME",
+        "file with Latin words that are never penalized by --script-switch-penalty, separated by whitespace",
+        [](common_params & params, const std::string & value) {
+            std::ifstream file(value);
+            if (!file) {
+                throw std::runtime_error(string_format("error: failed to open file '%s'\n", value.c_str()));
+            }
+            std::string term;
+            while (file >> term) {
+                params.sampling.script_guard.terms.push_back(term);
+            }
+        }
+    ).set_sampling());
+    add_opt(common_arg(
+        {"--script-prompt-terms"}, "{none,embedded,all}",
+        "which Latin words of the prompt become known terms (default: embedded)\n- embedded: words inside non-Latin text and identifier-like words (upper case, digits, joined with . _ / : -)\n- all: every Latin word of the prompt",
+        [](common_params & params, const std::string & value) {
+            if (value == "none") {
+                params.sampling.script_guard.terms_prompt = COMMON_SCRIPT_GUARD_TERMS_NONE;
+            } else if (value == "embedded") {
+                params.sampling.script_guard.terms_prompt = COMMON_SCRIPT_GUARD_TERMS_EMBEDDED;
+            } else if (value == "all") {
+                params.sampling.script_guard.terms_prompt = COMMON_SCRIPT_GUARD_TERMS_ALL;
+            } else {
+                throw std::invalid_argument("invalid value");
+            }
+        }
+    ).set_sampling());
+    add_opt(common_arg(
         {"--grammar"}, "GRAMMAR",
         "BNF-like grammar to constrain generations (see samples in grammars/ dir)",
         [](common_params & params, const std::string & value) {

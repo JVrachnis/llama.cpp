@@ -3,6 +3,7 @@
 #pragma once
 
 #include "llama-cpp.h"
+#include "script-guard.h"
 
 #include "ggml-opt.h"
 #include "ggml.h"
@@ -285,6 +286,8 @@ struct common_params_sampling {
 
     std::vector<llama_logit_bias> logit_bias;     // logit biases to apply
     std::vector<llama_logit_bias> logit_bias_eog; // pre-calculated logit biases for EOG tokens
+
+    common_script_guard_params script_guard;
 
     // The assistant generation prompt already prefilled into the prompt.
     // Fed to the grammar sampler (to advance past pre-existing tokens) and used
