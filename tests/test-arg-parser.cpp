@@ -5,6 +5,9 @@
 #include "speculative.h"
 
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <vector>
@@ -255,6 +258,32 @@ static void test(void) {
     argv = {"binary_name", "-m", "model_file.gguf"};
     assert(true == common_params_parse(argv.size(), list_str_to_char(argv).data(), params, LLAMA_EXAMPLE_COMMON));
     assert(params.model.path == "model_file.gguf");
+
+    {
+        const std::string fname = (std::filesystem::temp_directory_path() / "llama-test-logit-bias.txt").string();
+        auto write_file = [&fname](const char * content) {
+            std::ofstream file(fname, std::ios::binary);
+            file << content;
+        };
+
+        write_file("# comment\n\n15043+1.5\n  # indented comment\n29905-inf\r\n");
+        common_params bias_params;
+        argv = {"binary_name", "-m", "model_file.gguf", "--logit-bias", "7-2", "--logit-bias-file", fname};
+        assert(true == common_params_parse(argv.size(), list_str_to_char(argv).data(), bias_params, LLAMA_EXAMPLE_COMMON));
+        const auto & logit_bias = bias_params.sampling.logit_bias;
+        assert(logit_bias.size() == 3);
+        assert(logit_bias[0].token == 7     && logit_bias[0].bias == -2.0f);
+        assert(logit_bias[1].token == 15043 && logit_bias[1].bias == 1.5f);
+        assert(logit_bias[2].token == 29905 && logit_bias[2].bias == -INFINITY);
+
+        write_file("15043+1\nnot a bias\n");
+        common_params bias_params_bad;
+        argv = {"binary_name", "-m", "model_file.gguf", "--logit-bias-file", fname};
+        assert(false == common_params_parse(argv.size(), list_str_to_char(argv).data(), bias_params_bad, LLAMA_EXAMPLE_COMMON));
+
+        std::remove(fname.c_str());
+        assert(false == common_params_parse(argv.size(), list_str_to_char(argv).data(), bias_params_bad, LLAMA_EXAMPLE_COMMON));
+    }
 
     {
         auto parse_shards = [&list_str_to_char](std::vector<std::string> args) {
