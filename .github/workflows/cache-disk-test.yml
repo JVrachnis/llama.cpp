@@ -1,0 +1,42 @@
+name: cache-disk-test
+on:
+  push:
+    branches: ['test/cache-disk-win-mac']
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Build
+        run: |
+          cmake -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_BORINGSSL=ON -DGGML_METAL=OFF -DGGML_NATIVE=OFF -DLLAMA_FATAL_WARNINGS=${{ runner.os != 'Windows' && 'ON' || 'OFF' }}
+          cmake --build build --config Release -j 4 --target test-server-component llama-server
+      - name: Component tests, 10 runs
+        run: |
+          bin=$(find build/bin -name 'test-server-component*' -type f -perm -u+x | head -1)
+          for i in $(seq 10); do "$bin" > out.log 2>&1 || { cat out.log; exit 1; }; done
+          grep -E "server_prompt_cache_disk|assertions|failures" out.log
+      - name: Component tests, umask
+        if: runner.os != 'Windows'
+        run: |
+          for u in 000 002 022 027 077; do (umask $u; build/bin/test-server-component > out.log 2>&1) || { cat out.log; exit 1; }; echo "umask $u ok"; done
+      - name: Disk cache server tests
+        if: always()
+        run: |
+          pip install -q -r tools/server/tests/requirements.txt
+          export LLAMA_SERVER_BIN_PATH="$PWD/$(find build/bin -name 'llama-server' -type f -o -name 'llama-server.exe' | head -1)"
+          cd tools/server/tests
+          python -m pytest unit/test_cache_disk.py -v 2>&1 | tee pytest.log | grep -E "PASSED|FAILED|ERROR|passed|failed|Error" ; exit ${PIPESTATUS[0]}
