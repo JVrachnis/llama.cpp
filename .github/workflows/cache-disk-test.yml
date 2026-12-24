@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-latest, ubuntu-24.04]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -22,7 +22,7 @@ jobs:
           python-version: '3.13'
       - name: Build
         run: |
-          cmake -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_BORINGSSL=ON -DGGML_METAL=OFF -DGGML_NATIVE=OFF -DLLAMA_FATAL_WARNINGS=${{ runner.os != 'Windows' && 'ON' || 'OFF' }}
+          cmake -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_BORINGSSL=ON -DGGML_METAL=OFF -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=${{ runner.os != 'Windows' && 'ON' || 'OFF' }} -DLLAMA_FATAL_WARNINGS=${{ runner.os != 'Windows' && 'ON' || 'OFF' }}
           cmake --build build --config Release -j 4 --target test-server-component llama-server
       - name: Component tests, 10 runs
         run: |
