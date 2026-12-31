@@ -1,0 +1,52 @@
+name: logit-bias-file-test
+on:
+  push:
+    branches: ['test/logit-bias-file-win-mac']
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Build
+        run: |
+          cmake -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_BORINGSSL=ON -DGGML_METAL=OFF -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=${{ runner.os != 'Windows' && 'ON' || 'OFF' }} -DLLAMA_FATAL_WARNINGS=${{ runner.os != 'Windows' && 'ON' || 'OFF' }}
+          cmake --build build --config Release -j 4 --target test-arg-parser llama-server
+      - name: test-arg-parser, 20 runs
+        run: |
+          bin=$(find build/bin -name 'test-arg-parser*' -type f \( -name '*.exe' -o -perm -u+x \) | head -1)
+          for i in $(seq 20); do "$bin" > out.log 2>&1 || { tail -30 out.log; exit 1; }; done
+          tail -5 out.log; echo "20 of 20 passed"
+      - name: Server check
+        if: always()
+        run: |
+          curl -sSfL -o tiny.gguf https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+          python .github/bias-check.py "$(find build/bin -name 'llama-server.exe' -o -name 'llama-server' -type f | head -1)"
+  full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Build
+        run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy safetensors transformers ./gguf-py
+          cmake -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_BORINGSSL=ON
+          cmake --build build -j 4
+      - name: ctest
+        run: cd build && ctest -j 2 --timeout 1500 --output-on-failure 2>&1 | tail -150; exit ${PIPESTATUS[0]}
